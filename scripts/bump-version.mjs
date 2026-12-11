@@ -44,6 +44,11 @@ const TARGETS = [
     replace: (v) => `$1${v}$3`,
   },
   {
+    rel: 'household-management/backend-src/services/BackupSchedulerService.ts',
+    re: /^(\s*version:\s*')([^']+)(')/m,
+    replace: (v) => `$1${v}$3`,
+  },
+  {
     rel: 'backend/package.json',
     re: /^(\s*"version":\s*")([^"]+)(")/m,
     replace: (v) => `$1${v}$3`,
@@ -55,6 +60,11 @@ const TARGETS = [
   },
   {
     rel: 'backend/src/routes/adminRoutes.ts',
+    re: /^(\s*version:\s*')([^']+)(')/m,
+    replace: (v) => `$1${v}$3`,
+  },
+  {
+    rel: 'backend/src/services/BackupSchedulerService.ts',
     re: /^(\s*version:\s*')([^']+)(')/m,
     replace: (v) => `$1${v}$3`,
   },

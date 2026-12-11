@@ -8,11 +8,28 @@ let io: Server | null = null;
  * Sets up connection handling and event listeners for task and shopping sync.
  */
 export function initializeWebSocket(httpServer: HttpServer): Server {
+  const corsOriginEnv = process.env.CORS_ORIGIN
+    ?.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const allowedCorsOrigin: string[] | boolean =
+    corsOriginEnv && corsOriginEnv.length > 0
+      ? corsOriginEnv.includes('*')
+        ? true
+        : corsOriginEnv
+      : process.env.NODE_ENV === 'production'
+        ? false
+        : ['http://localhost:5173', 'http://localhost:3000', 'http://127.0.0.1:5173', 'http://127.0.0.1:3000'];
+
   io = new Server(httpServer, {
-    cors: {
-      origin: process.env.CORS_ORIGIN?.split(',') || '*',
-      credentials: true,
-    },
+    ...(allowedCorsOrigin !== false
+      ? {
+          cors: {
+            origin: allowedCorsOrigin,
+            credentials: true,
+          },
+        }
+      : {}),
   });
 
   io.on('connection', (socket: Socket) => {

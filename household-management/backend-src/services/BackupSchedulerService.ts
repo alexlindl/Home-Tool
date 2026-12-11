@@ -125,38 +125,50 @@ const ENCRYPTED_BACKUP_FORMAT = 'household-backup-encrypted';
 const AES_ALGORITHM = 'aes-256-gcm';
 const AES_IV_BYTES = 12; // 96-bit IV, the recommended size for GCM.
 const AES_TAG_BYTES = 16; // 128-bit auth tag.
+const SCRYPT_SALT_BYTES = 16; // 128-bit per-backup random salt.
+const AES_KEY_BYTES = 32; // 256-bit key.
 
 /**
  * The on-disk shape of an encrypted backup file. Every field except the
- * ciphertext is fixed metadata; `iv`, `tag`, and `ciphertext` are base64.
+ * ciphertext is fixed metadata; `salt`, `iv`, `tag`, and `ciphertext` are base64.
+ * Supports `kdf: 'scrypt'` (current) and legacy `kdf: 'sha256'` envelopes.
  */
 export interface EncryptedBackupEnvelope {
   format: typeof ENCRYPTED_BACKUP_FORMAT;
   alg: typeof AES_ALGORITHM;
-  kdf: 'sha256';
+  kdf: 'scrypt' | 'sha256';
+  salt?: string;
   iv: string;
   tag: string;
   ciphertext: string;
 }
 
 /**
- * Derive the 32-byte AES-256 key from an arbitrary-length key string via
- * SHA-256, so any key string is accepted (matches the design's `kdf: sha256`).
+ * Derive a 32-byte AES-256 key using scrypt with a per-backup random salt.
  */
-function deriveBackupKey(key: string): Buffer {
+function deriveBackupKeyScrypt(key: string, salt: Buffer): Buffer {
+  return crypto.scryptSync(key, salt, AES_KEY_BYTES);
+}
+
+/**
+ * Legacy SHA-256 key derivation retained solely for decrypting older
+ * `kdf: 'sha256'` backup envelopes created prior to v1.6.0.
+ */
+function deriveBackupKeyLegacySha256(key: string): Buffer {
   return crypto.createHash('sha256').update(key, 'utf8').digest();
 }
 
 /**
- * Encrypt a plaintext backup JSON string with AES-256-GCM and return the
- * envelope JSON string exactly as written to disk.
+ * Encrypt a plaintext backup JSON string with AES-256-GCM (scrypt KDF + random
+ * salt) and return the envelope JSON string exactly as written to disk.
  *
  * Pure helper (no fs/env access) so it can be property-tested (Property 12).
  *
  * Validates: Requirements 6.5
  */
 export function encryptBackup(plaintext: string, key: string): string {
-  const derivedKey = deriveBackupKey(key);
+  const salt = crypto.randomBytes(SCRYPT_SALT_BYTES);
+  const derivedKey = deriveBackupKeyScrypt(key, salt);
   const iv = crypto.randomBytes(AES_IV_BYTES);
   const cipher = crypto.createCipheriv(AES_ALGORITHM, derivedKey, iv);
   const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
@@ -165,7 +177,8 @@ export function encryptBackup(plaintext: string, key: string): string {
   const envelope: EncryptedBackupEnvelope = {
     format: ENCRYPTED_BACKUP_FORMAT,
     alg: AES_ALGORITHM,
-    kdf: 'sha256',
+    kdf: 'scrypt',
+    salt: salt.toString('base64'),
     iv: iv.toString('base64'),
     tag: tag.toString('base64'),
     ciphertext: ciphertext.toString('base64'),
@@ -175,8 +188,9 @@ export function encryptBackup(plaintext: string, key: string): string {
 
 /**
  * Decrypt an encrypted backup envelope JSON string with the given key and
- * return the original plaintext. Throws if the envelope is malformed or the
- * authentication tag does not verify (wrong key or tampered ciphertext).
+ * return the original plaintext. Supports both `scrypt` (current) and legacy
+ * `sha256` envelopes. Throws if the envelope is malformed or the authentication
+ * tag does not verify (wrong key or tampered ciphertext).
  *
  * Pure helper (no fs/env access) so it can be property-tested (Property 12).
  *
@@ -194,7 +208,22 @@ export function decryptBackup(envelopeJson: string, key: string): string {
     throw new Error('Invalid encrypted backup envelope');
   }
 
-  const derivedKey = deriveBackupKey(key);
+  let derivedKey: Buffer;
+  if (parsed.kdf === 'scrypt') {
+    if (typeof parsed.salt !== 'string') {
+      throw new Error('Invalid encrypted backup envelope');
+    }
+    const salt = Buffer.from(parsed.salt, 'base64');
+    if (salt.length !== SCRYPT_SALT_BYTES) {
+      throw new Error('Invalid encrypted backup envelope');
+    }
+    derivedKey = deriveBackupKeyScrypt(key, salt);
+  } else if (parsed.kdf === 'sha256' || parsed.kdf === undefined) {
+    derivedKey = deriveBackupKeyLegacySha256(key);
+  } else {
+    throw new Error('Unsupported backup KDF');
+  }
+
   const iv = Buffer.from(parsed.iv, 'base64');
   const tag = Buffer.from(parsed.tag, 'base64');
   const ciphertext = Buffer.from(parsed.ciphertext, 'base64');
@@ -307,7 +336,7 @@ export class BackupSchedulerService {
     const categories = await query('SELECT * FROM categories');
 
     return {
-      version: '1.5.4',
+      version: '1.6.0',
       exportedAt: new Date().toISOString(),
       data: {
         users: users.rows,

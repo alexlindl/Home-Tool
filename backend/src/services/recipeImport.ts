@@ -70,12 +70,65 @@ export class RecipeImportError extends Error {
 }
 
 /**
+ * Parse an IPv6 address (including compressed `::` and dotted IPv4-embedded
+ * tails) into eight 16-bit integer groups. Returns null if malformed.
+ */
+const parseIPv6Groups = (ip: string): number[] | null => {
+  const withoutZone = ip.split('%')[0] ?? ip;
+  const lower = withoutZone.toLowerCase();
+
+  // Handle dotted IPv4 tail (e.g. ::ffff:127.0.0.1 or 64:ff9b::192.168.1.1)
+  let normalized = lower;
+  const lastColon = lower.lastIndexOf(':');
+  if (lastColon !== -1) {
+    const tail = lower.slice(lastColon + 1);
+    if (tail.includes('.')) {
+      if (!net.isIPv4(tail)) return null;
+      const octets = tail.split('.').map((p) => parseInt(p, 10));
+      const [a, b, c, d] = octets as [number, number, number, number];
+      const hi = ((a << 8) | b).toString(16);
+      const lo = ((c << 8) | d).toString(16);
+      normalized = `${lower.slice(0, lastColon + 1)}${hi}:${lo}`;
+    }
+  }
+
+  const halves = normalized.split('::');
+  if (halves.length > 2) return null;
+
+  const parsePart = (part: string): number[] | null => {
+    if (part === '') return [];
+    const tokens = part.split(':');
+    const out: number[] = [];
+    for (const tok of tokens) {
+      if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+      out.push(parseInt(tok, 16));
+    }
+    return out;
+  };
+
+  if (halves.length === 2) {
+    const left = parsePart(halves[0] ?? '');
+    const right = parsePart(halves[1] ?? '');
+    if (!left || !right) return null;
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    return [...left, ...new Array<number>(missing).fill(0), ...right];
+  }
+
+  const full = parsePart(halves[0] ?? '');
+  if (!full || full.length !== 8) return null;
+  return full;
+};
+
+/**
  * Return true if the IP address is loopback, private, link-local, or otherwise
  * not a public destination. Blocks SSRF to internal services.
  */
 export const isBlockedAddress = (ip: string): boolean => {
-  if (net.isIPv4(ip)) {
-    const parts = ip.split('.').map((p) => parseInt(p, 10));
+  const cleaned = ip.startsWith('[') && ip.endsWith(']') ? ip.slice(1, -1) : ip;
+
+  if (net.isIPv4(cleaned)) {
+    const parts = cleaned.split('.').map((p) => parseInt(p, 10));
     const [a, b] = parts as [number, number, number, number];
     if (a === 10) return true; // 10.0.0.0/8
     if (a === 127) return true; // loopback
@@ -87,17 +140,31 @@ export const isBlockedAddress = (ip: string): boolean => {
     if (a >= 224) return true; // multicast / reserved
     return false;
   }
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    if (lower === '::1' || lower === '::') return true; // loopback / unspecified
-    if (lower.startsWith('fe80')) return true; // link-local
-    if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // unique local
-    if (lower.startsWith('ff')) return true; // multicast
-    if (lower.startsWith('64:ff9b:')) return true; // NAT64 (may map to internal v4)
-    if (lower.startsWith('2001:db8')) return true; // documentation range
-    // IPv4-mapped/-compatible IPv6 (::ffff:a.b.c.d or ::a.b.c.d) — check the v4 part.
-    const embedded = lower.match(/::(?:ffff:)?(\d+\.\d+\.\d+\.\d+)$/);
-    if (embedded && embedded[1]) return isBlockedAddress(embedded[1]);
+  if (net.isIPv6(cleaned)) {
+    const groups = parseIPv6Groups(cleaned);
+    if (!groups) return true;
+    const [g0, g1, g2, g3, g4, g5, g6, g7] = groups as [
+      number, number, number, number, number, number, number, number,
+    ];
+
+    const allFirstSixZero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0;
+    // Unspecified (::) and loopback (::1)
+    if (allFirstSixZero && g6 === 0 && (g7 === 0 || g7 === 1)) return true;
+    // IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96) — check embedded IPv4
+    if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && (g5 === 0xffff || g5 === 0)) {
+      const embeddedV4 = `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`;
+      return isBlockedAddress(embeddedV4);
+    }
+    // NAT64 well-known prefix 64:ff9b::/96 (check embedded IPv4 or block)
+    if (g0 === 0x0064 && g1 === 0xff9b) return true;
+    // Link-local fe80::/10
+    if ((g0 & 0xffc0) === 0xfe80) return true;
+    // Unique local fc00::/7 (fc00:: - fdff::)
+    if ((g0 & 0xfe00) === 0xfc00) return true;
+    // Multicast ff00::/8
+    if ((g0 & 0xff00) === 0xff00) return true;
+    // Documentation 2001:db8::/32
+    if (g0 === 0x2001 && g1 === 0x0db8) return true;
     return false;
   }
   return true; // not a valid IP — treat as blocked
@@ -132,7 +199,11 @@ const validateAndResolve = (rawUrl: string): Promise<ValidatedTarget> => {
     throw new RecipeImportError('Only http and https URLs are supported');
   }
 
-  const hostname = parsed.hostname;
+  const rawHostname = parsed.hostname;
+  const hostname =
+    rawHostname.startsWith('[') && rawHostname.endsWith(']')
+      ? rawHostname.slice(1, -1)
+      : rawHostname;
 
   // If the hostname is already a literal IP, check it directly.
   const literalFamily = net.isIP(hostname);

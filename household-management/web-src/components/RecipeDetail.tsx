@@ -106,7 +106,7 @@ export const RecipeDetail: React.FC<RecipeDetailProps> = ({
 
         {recipe.summary && <p style={{ marginTop: 0 }}>{recipe.summary}</p>}
 
-        {recipe.sourceUrl && (
+        {recipe.sourceUrl && /^https?:\/\//i.test(recipe.sourceUrl) && (
           <p style={{ marginTop: 0, fontSize: '0.85rem' }}>
             <a href={recipe.sourceUrl} target="_blank" rel="noopener noreferrer">
               View original source ↗

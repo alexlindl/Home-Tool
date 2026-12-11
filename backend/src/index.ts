@@ -31,9 +31,22 @@ const PORT = parseInt(process.env.PORT || '3000', 10);
 const HOST = process.env.HOST || '0.0.0.0';
 
 // Middleware
+const corsOriginEnv = process.env.CORS_ORIGIN
+  ?.split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+const allowedCorsOrigin: string[] | boolean =
+  corsOriginEnv && corsOriginEnv.length > 0
+    ? corsOriginEnv.includes('*')
+      ? true
+      : corsOriginEnv
+    : process.env.NODE_ENV === 'production'
+      ? false
+      : ['http://localhost:5173', 'http://localhost:3000', 'http://127.0.0.1:5173', 'http://127.0.0.1:3000'];
+
 app.use(cors({
-  origin: process.env.CORS_ORIGIN?.split(',') || '*',
-  credentials: true,
+  origin: allowedCorsOrigin,
+  credentials: allowedCorsOrigin !== false,
 }));
 
 app.use(express.json({ limit: '10mb' }));
@@ -88,7 +101,7 @@ app.get('/health/db', async (_req: Request, res: Response) => {
 app.get('/', (_req: Request, res: Response) => {
   res.json({ 
     message: 'Household Management API',
-    version: '1.5.5',
+    version: '1.6.0',
     endpoints: {
       health: '/health',
       healthDb: '/health/db',

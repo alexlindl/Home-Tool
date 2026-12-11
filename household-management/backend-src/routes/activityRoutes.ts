@@ -7,6 +7,7 @@ import { Router, Request, Response } from 'express';
 import { query } from '../db/connection';
 import { getActivityLogPage, ActivityLogCursor } from '../db/activityQueries';
 import { decodeCursor } from '../utils/cursor';
+import { requireAdminSecret } from '../middleware/adminAuth';
 
 const router = Router();
 
@@ -162,7 +163,7 @@ router.get('/paginated', async (req: Request, res: Response): Promise<void> => {
  * Response: 200 OK
  * { "message": "Activity history cleared" }
  */
-router.delete('/', async (req: Request, res: Response): Promise<void> => {
+router.delete('/', requireAdminSecret, async (req: Request, res: Response): Promise<void> => {
   try {
     await query('DELETE FROM task_history');
 

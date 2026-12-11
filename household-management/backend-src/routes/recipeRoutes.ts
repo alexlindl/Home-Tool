@@ -11,6 +11,7 @@ import { Router, Request, Response } from 'express';
 import {
   recipeService,
   RecipeValidationError,
+  validateSourceUrl,
 } from '../services/RecipeService';
 import { restoreRecipe } from '../db/recipeQueries';
 import { importRecipeFromUrl, RecipeImportError } from '../services/recipeImport';
@@ -107,19 +108,25 @@ router.post('/restore', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    const validatedSourceUrl = validateSourceUrl(body.sourceUrl ?? body.source_url) ?? null;
+
     await restoreRecipe({
       id,
       name,
       summary: body.summary ?? null,
       steps: Array.isArray(body.steps) ? body.steps : [],
       createdBy: body.createdBy ?? body.created_by ?? null,
-      sourceUrl: body.sourceUrl ?? body.source_url ?? null,
+      sourceUrl: validatedSourceUrl,
       ingredients: Array.isArray(body.ingredients) ? body.ingredients : [],
       createdAt: body.createdAt ?? body.created_at ?? null,
     });
 
     res.status(200).json({ message: 'Recipe restored successfully' });
   } catch (error) {
+    if (error instanceof RecipeValidationError) {
+      res.status(400).json({ status: 'error', message: error.message });
+      return;
+    }
     console.error('Error restoring recipe:', error);
     res.status(500).json({ status: 'error', message: 'Failed to restore recipe' });
   }

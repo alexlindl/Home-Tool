@@ -539,7 +539,7 @@ export const activityApi = {
 
   /** Clear all activity history */
   async clearHistory(): Promise<{ message: string }> {
-    const response = await apiClient.delete<{ message: string }>('/activity');
+    const response = await apiClient.delete<{ message: string }>('/activity', adminRequestConfig());
     return response.data;
   },
 };

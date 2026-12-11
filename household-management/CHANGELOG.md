@@ -2,6 +2,23 @@
 
 All notable changes to the Household Management add-on will be documented in this file.
 
+## [1.6.0] - 2026-12-11
+
+### Security
+- Resolved all production npm advisories in both backend and web (0 production vulnerabilities via `npm audit --omit=dev`), including `proxy-addr`, `body-parser`, `path-to-regexp`, `engine.io`, `socket.io-parser`, `ws`, `qs`, `axios`, `follow-redirects`, and `react-router-dom` (v7)
+- Upgraded Docker build stages from end-of-life `node:18-alpine` to `node:22-alpine` and removed deprecated `build.yaml` in favor of `BUILD_ARCH` directly in `Dockerfile`
+- Restricted `/runtime-config.js` (`ADMIN_API_SECRET`) and `X-Ingress-User` header forwarding in Nginx to authenticated Home Assistant Supervisor Ingress requests (`172.30.32.2`); direct LAN port `8023` clients receive an empty secret
+- Protected `DELETE /api/activity` with `requireAdminSecret` and updated the frontend `clearHistory` call to send `X-Admin-Secret`
+- Validated `recipe.sourceUrl` on both backend and frontend to permit only `http://` and `https://` URLs (preventing stored `javascript:` XSS)
+- Fixed Nginx security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`) being dropped on `/` and `/assets/` due to location-level `add_header` override, and enabled `server_tokens off`
+- Disabled wildcard CORS (`origin: '*'`) in production mode for Express and Socket.IO when `CORS_ORIGIN` is unset (same-origin Ingress/Nginx traffic works natively without wildcard CORS)
+- Hardened Recipe URL import SSRF protection to block hex-form IPv4-mapped IPv6 addresses (e.g. `::ffff:7f00:1`) and bracketed literal IPv6 hostnames
+- Upgraded scheduled backup encryption from unsalted SHA-256 to `scrypt` with a per-backup random 16-byte salt (retaining full backward-compatible decryption for legacy `sha256` backups)
+- Masked `db_password`, `admin_api_secret`, and `backup_encryption_key` in the Home Assistant UI using `password` / `password?` schema types
+
+### Changed
+- Removed unused `vite-plugin-pwa` dev dependency from `web/package.json` and synced `BackupSchedulerService.ts` version tracking in `scripts/bump-version.mjs`
+
 ## [1.5.5] - 2026-12-11
 
 ### Changed

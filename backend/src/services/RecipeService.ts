@@ -34,6 +34,30 @@ export class RecipeValidationError extends Error {
 }
 
 /**
+ * Validate and normalize an optional recipe sourceUrl.
+ * Only http:// and https:// URLs are permitted (prevents stored javascript: XSS).
+ */
+export function validateSourceUrl(raw: string | null | undefined): string | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new RecipeValidationError('Source URL must be a valid http or https URL');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new RecipeValidationError('Source URL must use http or https');
+  }
+  return trimmed;
+}
+
+/**
  * Result of adding selected recipe ingredients to a shopping list.
  */
 export interface AddIngredientsResult {
@@ -109,6 +133,8 @@ export class RecipeService {
       input.ingredients
     );
 
+    const validatedSourceUrl = validateSourceUrl(input.sourceUrl);
+
     return dbCreateRecipe({
       name,
       summary:
@@ -118,10 +144,7 @@ export class RecipeService {
       steps,
       ingredients,
       createdBy: input.createdBy,
-      sourceUrl:
-        input.sourceUrl && input.sourceUrl.trim().length > 0
-          ? input.sourceUrl.trim()
-          : undefined,
+      sourceUrl: validatedSourceUrl,
     });
   }
 
@@ -164,10 +187,7 @@ export class RecipeService {
     }
 
     if (input.sourceUrl !== undefined) {
-      patch.sourceUrl =
-        input.sourceUrl && input.sourceUrl.trim().length > 0
-          ? input.sourceUrl.trim()
-          : null;
+      patch.sourceUrl = validateSourceUrl(input.sourceUrl) ?? null;
     }
 
     return dbUpdateRecipe(id, patch);
