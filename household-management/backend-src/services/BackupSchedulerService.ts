@@ -336,7 +336,7 @@ export class BackupSchedulerService {
     const categories = await query('SELECT * FROM categories');
 
     return {
-      version: '1.6.0',
+      version: '1.6.1',
       exportedAt: new Date().toISOString(),
       data: {
         users: users.rows,

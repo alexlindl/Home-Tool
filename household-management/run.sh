@@ -173,7 +173,7 @@ export PORT=3000
 export HOST=0.0.0.0
 export DB_HOST=127.0.0.1
 export DB_PORT=5432
-export CORS_ORIGIN="*"
+# Do not set wildcard CORS_ORIGIN in add-on mode; Ingress and Nginx serve same-origin
 export REMINDER_CHECK_INTERVAL=300000
 export REMINDER_ADVANCE_HOURS=24
 

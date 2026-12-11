@@ -2,6 +2,11 @@
 
 All notable changes to the Household Management add-on will be documented in this file.
 
+## [1.6.1] - 2026-12-11
+
+### Security
+- Removed leftover `export CORS_ORIGIN="*"` in `run.sh` and prevented Express/Socket.IO from reflecting arbitrary `Origin` headers with credentials when `CORS_ORIGIN` contains `*`
+
 ## [1.6.0] - 2026-12-11
 
 ### Security
