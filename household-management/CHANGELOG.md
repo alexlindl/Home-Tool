@@ -2,6 +2,11 @@
 
 All notable changes to the Household Management add-on will be documented in this file.
 
+## [1.5.5] - 2026-12-11
+
+### Changed
+- Maintenance release with identical application functionality to v1.5.4 to verify the migrated build, source-sync, versioning, and Home Assistant add-on deployment workflow
+
 ## [1.5.4] - 2026-09-17
 
 ### Fixed

@@ -237,7 +237,7 @@ router.get('/backup', async (_req: Request, res: Response): Promise<void> => {
     const categories = await query('SELECT * FROM categories');
 
     const backup = {
-      version: '1.5.4',
+      version: '1.5.5',
       exportedAt: new Date().toISOString(),
       data: {
         users: users.rows,
